@@ -1,512 +1,414 @@
 "use client";
 import { useState, useEffect, useRef, useCallback } from "react";
 
-const ROUNDS = [
-  { id:"evm", name:"EVM++", text:"EVM++ extends the Ethereum Virtual Machine with expressive compute precompiles", group:"core" },
-  { id:"sched", name:"Scheduled Tx", text:"Scheduled transactions enable recurring execution without external keepers", group:"core" },
-  { id:"resonance", name:"Resonance", text:"Resonance matches transactions to nodes through surplus-maximizing brokers", group:"consensus" },
-  { id:"symphony", name:"Symphony", text:"Symphony reduces replicated execution through execute-once-verify-many-times", group:"consensus" },
-  { id:"sidecars", name:"Sidecars", text:"Execution sidecars run parallel to the client for heterogeneous compute", group:"sidecar" },
-  { id:"tee", name:"TEE", text:"TEE sidecars run sensitive code inside hardware enclaves for privacy", group:"sidecar" },
-  { id:"llm", name:"LLM", text:"LLM inference supports any model architecture and any inference engine", group:"sidecar" },
-  { id:"zk", name:"ZK", text:"The ZK sidecar generates zero-knowledge proofs for verifiable computation", group:"sidecar" },
-  { id:"guardians", name:"Guardians", text:"Guardians filter node requests using embedding distance as semantic criteria", group:"consensus" },
-  { id:"nodespec", name:"Node Spec.", text:"Nodes specialize in AI or ZK or TEE workloads for optimized execution", group:"consensus" },
-  { id:"agents", name:"Smart Agents", text:"Smart agents live on-chain with all execution logic inside a smart contract", group:"app" },
-  { id:"market", name:"Model Mkt", text:"The model marketplace enables verifiable IP trading with on-chain provenance", group:"app" },
-  { id:"infernet", name:"Infernet", text:"Infernet is a decentralized oracle network with over eight thousand nodes", group:"infra" },
+// ─── PIECES ─────────────────────────────────────────────────────
+const PIECES_ALL = [
+  { id:"evm", name:"EVM++", desc:"Base execution layer for all Ritual compute", tier:"core", sym:"◆" },
+  { id:"sched", name:"Sched Tx", desc:"Recurring execution without external keepers", tier:"core", sym:"◈" },
+  { id:"resonance", name:"Resonance", desc:"Surplus-maximizing fee mechanism", tier:"consensus", sym:"◎" },
+  { id:"symphony", name:"Symphony", desc:"Execute-once-verify-many-times consensus", tier:"consensus", sym:"♦" },
+  { id:"sidecars", name:"Sidecars", desc:"Parallel execution for heterogeneous compute", tier:"sidecar", sym:"▣" },
+  { id:"tee", name:"TEE", desc:"Privacy-preserving hardware enclaves", tier:"sidecar", sym:"▧" },
+  { id:"llm", name:"LLM", desc:"Large language model inference on-chain", tier:"sidecar", sym:"▤" },
+  { id:"zk", name:"ZK", desc:"Zero-knowledge proof generation", tier:"sidecar", sym:"▩" },
+  { id:"nodespec", name:"Node Spec", desc:"Nodes specialize in AI, ZK, or TEE", tier:"consensus", sym:"▦" },
+  { id:"guardians", name:"Guardians", desc:"Semantic firewall at node level", tier:"consensus", sym:"▥" },
+  { id:"agents", name:"Agents", desc:"Autonomous on-chain smart agents", tier:"app", sym:"◇" },
+  { id:"market", name:"Model Mkt", desc:"Verifiable AI model IP marketplace", tier:"app", sym:"◈" },
+  { id:"infernet", name:"Infernet", desc:"8,000+ node oracle network", tier:"infra", sym:"◆" },
 ];
 
-const BOTS = {
-  1:{name:"Infernet Bot",wpm:45,emoji:"🤖",col:"#5DCAA5"},
-  2:{name:"Resonance Bot",wpm:65,emoji:"⚡",col:"#ff9500"},
-  3:{name:"Symphony Bot",wpm:90,emoji:"🔥",col:"#ff2d55"},
+// Dependencies: key requires all values to be placed before it
+const DEPS = {
+  evm: [],
+  sched: ["evm"],
+  resonance: ["evm"],
+  symphony: ["resonance"],
+  sidecars: ["evm"],
+  tee: ["sidecars"],
+  llm: ["sidecars"],
+  zk: ["sidecars"],
+  nodespec: ["symphony","resonance"],
+  guardians: ["nodespec"],
+  agents: ["sched","tee","llm"],
+  market: ["resonance"],
+  infernet: ["evm"],
 };
 
-const CONNS = [
-  ["infernet","evm"],["evm","sidecars"],["evm","sched"],["evm","resonance"],["evm","symphony"],
-  ["sidecars","tee"],["sidecars","llm"],["sidecars","zk"],
-  ["resonance","symphony"],["resonance","nodespec"],["symphony","nodespec"],["nodespec","guardians"],
-  ["sched","agents"],["tee","agents"],["llm","agents"],
-  ["resonance","market"],["market","evm"],
-];
+const DEP_MESSAGES = {
+  evm: {},
+  sched: { evm: "Scheduled Tx needs EVM++ as its base" },
+  resonance: { evm: "Resonance runs on top of EVM++" },
+  symphony: { resonance: "Symphony needs Resonance for node selection" },
+  sidecars: { evm: "Sidecars extend the EVM++ execution layer" },
+  tee: { sidecars: "TEE is a type of Execution Sidecar" },
+  llm: { sidecars: "LLM runs as an Execution Sidecar" },
+  zk: { sidecars: "ZK proving runs as an Execution Sidecar" },
+  nodespec: { symphony: "Node Spec needs Symphony's verification", resonance: "Node Spec needs Resonance's matching" },
+  guardians: { nodespec: "Guardians extend Node Specialization" },
+  agents: { sched: "Agents need Scheduled Tx for lifecycle", tee: "Agents need TEE for key protection", llm: "Agents need LLM for decision-making" },
+  market: { resonance: "Marketplace needs Resonance for pricing" },
+  infernet: { evm: "Infernet connects to the EVM++ chain" },
+};
 
-// Sound synth
+const TIER_COLORS = {
+  core: { border:"#5DCAA5", bg:"rgba(94,228,188,0.06)", text:"#5DCAA5" },
+  consensus: { border:"#EF9F27", bg:"rgba(239,159,39,0.06)", text:"#EF9F27" },
+  sidecar: { border:"#85B7EB", bg:"rgba(133,183,235,0.06)", text:"#85B7EB" },
+  app: { border:"#ED93B1", bg:"rgba(237,147,177,0.06)", text:"#ED93B1" },
+  infra: { border:"#B4B2A9", bg:"rgba(180,178,169,0.06)", text:"#B4B2A9" },
+};
+
+const DIFFICULTIES = {
+  easy: { label:"Easy", pieces:["evm","sidecars","tee","llm","resonance","symphony","agents"], time:60 },
+  medium: { label:"Medium", pieces:["evm","sched","sidecars","tee","llm","zk","resonance","symphony","nodespec","agents"], time:90 },
+  hard: { label:"Hard", pieces: PIECES_ALL.map(p=>p.id), time:120 },
+};
+
+// ─── SOUND ──────────────────────────────────────────────────────
 const useSound = () => {
   const ctx = useRef(null);
-  const getCtx = () => {
-    if (!ctx.current) ctx.current = new (window.AudioContext || window.webkitAudioContext)();
-    return ctx.current;
-  };
-  const play = (freq, dur, type="sine", vol=0.08) => {
-    try {
-      const c = getCtx(); const o = c.createOscillator(); const g = c.createGain();
-      o.type = type; o.frequency.value = freq;
-      g.gain.setValueAtTime(vol, c.currentTime);
-      g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + dur);
-      o.connect(g); g.connect(c.destination);
-      o.start(); o.stop(c.currentTime + dur);
-    } catch(e) {}
+  const getCtx = () => { if(!ctx.current) ctx.current = new(window.AudioContext||window.webkitAudioContext)(); return ctx.current; };
+  const play = (f,d,t="sine",v=0.06) => {
+    try { const c=getCtx(),o=c.createOscillator(),g=c.createGain(); o.type=t; o.frequency.value=f;
+    g.gain.setValueAtTime(v,c.currentTime); g.gain.exponentialRampToValueAtTime(0.001,c.currentTime+d);
+    o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime+d); } catch(e){}
   };
   return {
-    tick: () => play(880, 0.04, "sine", 0.03),
-    error: () => play(220, 0.15, "square", 0.06),
-    win: () => { play(523, 0.12); setTimeout(()=>play(659,0.12),100); setTimeout(()=>play(784,0.2),200); },
-    lose: () => { play(330, 0.15, "sawtooth", 0.05); setTimeout(()=>play(260,0.25,"sawtooth",0.05),150); },
-    activate: () => { play(660, 0.08, "sine", 0.04); setTimeout(()=>play(880,0.12,"sine",0.04),80); },
-    complete: () => { [523,587,659,698,784,880,988,1047].forEach((f,i)=>setTimeout(()=>play(f,0.15,"sine",0.05),i*80)); },
-    start: () => { play(440,0.1); setTimeout(()=>play(554,0.1),100); setTimeout(()=>play(659,0.15),200); },
+    place: ()=>play(660,0.08,"sine",0.04),
+    reject: ()=>{play(200,0.2,"square",0.05);setTimeout(()=>play(160,0.25,"square",0.04),100);},
+    tick: (i)=>play(400+i*40,0.06,"sine",0.05),
+    stop: ()=>{play(180,0.3,"sawtooth",0.06);},
+    complete: ()=>{[523,587,659,698,784,880,988,1047].forEach((f,i)=>setTimeout(()=>play(f,0.15,"sine",0.05),i*70));},
+    start: ()=>{play(440,0.1);setTimeout(()=>play(554,0.1),100);setTimeout(()=>play(659,0.15),200);},
+    push: ()=>play(330,0.2,"triangle",0.04),
   };
 };
 
-// Architecture node positions (percentages for responsive)
-const NODES = {
-  infernet: { x: 50, y: 4, w: 18, h: 8, label: "INFERNET", sub: "Oracle · 8000+ nodes" },
-  evm: { x: 35, y: 20, w: 30, h: 12, label: "EVM++ CORE", sub: "Extended virtual machine" },
-  sched: { x: 22, y: 36, w: 16, h: 7, label: "SCHED TX", sub: "Auto execution" },
-  resonance: { x: 4, y: 20, w: 18, h: 8, label: "RESONANCE", sub: "Fee mechanism" },
-  symphony: { x: 78, y: 20, w: 18, h: 8, label: "SYMPHONY", sub: "Consensus" },
-  sidecars: { x: 35, y: 46, w: 30, h: 8, label: "EXECUTION SIDECARS", sub: "Heterogeneous compute" },
-  tee: { x: 22, y: 58, w: 12, h: 7, label: "TEE", sub: "Privacy" },
-  llm: { x: 38, y: 58, w: 12, h: 7, label: "LLM", sub: "Language AI" },
-  zk: { x: 54, y: 58, w: 12, h: 7, label: "ZK", sub: "Zero knowledge" },
-  nodespec: { x: 78, y: 36, w: 18, h: 7, label: "NODE SPEC", sub: "Specialization" },
-  guardians: { x: 78, y: 48, w: 18, h: 7, label: "GUARDIANS", sub: "Semantic firewall" },
-  agents: { x: 4, y: 78, w: 20, h: 8, label: "SMART AGENTS", sub: "Autonomous on-chain" },
-  market: { x: 40, y: 78, w: 20, h: 8, label: "MODEL MKT", sub: "IP marketplace" },
-};
-
-const LINES = [
-  { from:"infernet", to:"evm", fx:59, fy:12, tx:50, ty:20 },
-  { from:"evm", to:"sidecars", fx:50, fy:32, tx:50, ty:46 },
-  { from:"evm", to:"resonance", fx:35, fy:26, tx:22, ty:24 },
-  { from:"evm", to:"symphony", fx:65, fy:26, tx:78, ty:24 },
-  { from:"evm", to:"sched", fx:40, fy:32, tx:30, ty:36 },
-  { from:"sidecars", to:"tee", fx:40, fy:54, tx:28, ty:58 },
-  { from:"sidecars", to:"llm", fx:50, fy:54, tx:44, ty:58 },
-  { from:"sidecars", to:"zk", fx:58, fy:54, tx:60, ty:58 },
-  { from:"resonance", to:"symphony", fx:22, fy:24, tx:78, ty:24, curved:true },
-  { from:"resonance", to:"nodespec", fx:18, fy:28, tx:78, ty:40 },
-  { from:"symphony", to:"nodespec", fx:87, fy:28, tx:87, ty:36 },
-  { from:"nodespec", to:"guardians", fx:87, fy:43, tx:87, ty:48 },
-  { from:"sched", to:"agents", fx:26, fy:43, tx:14, ty:78 },
-  { from:"tee", to:"agents", fx:24, fy:65, tx:16, ty:78 },
-  { from:"llm", to:"agents", fx:40, fy:65, tx:20, ty:82 },
-  { from:"resonance", to:"market", fx:13, fy:28, tx:45, ty:78 },
-];
-
+// ─── MAIN ───────────────────────────────────────────────────────
 export default function Page() {
   const [screen, setScreen] = useState("menu");
-  const [diff, setDiff] = useState(2);
-  const [round, setRound] = useState(0);
-  const [phase, setPhase] = useState("ready");
-  const [typed, setTyped] = useState("");
-  const [totalChars, setTotalChars] = useState(0);
-  const [totalErrors, setTotalErrors] = useState(0);
-  const [startTime, setStartTime] = useState(null);
-  const [wpm, setWpm] = useState(0);
-  const [botProg, setBotProg] = useState(0);
-  const [botDone, setBotDone] = useState(false);
+  const [diff, setDiff] = useState("medium");
+  const [available, setAvailable] = useState([]);
+  const [track, setTrack] = useState([]);
+  const [dragging, setDragging] = useState(null);
+  const [feedback, setFeedback] = useState(null);
+  const [phase, setPhase] = useState("place"); // place, run, done
+  const [runIdx, setRunIdx] = useState(-1);
+  const [runStopped, setRunStopped] = useState(false);
+  const [stopReason, setStopReason] = useState("");
   const [score, setScore] = useState(0);
-  const [combo, setCombo] = useState(0);
-  const [roundsWon, setRoundsWon] = useState(0);
-  const [active, setActive] = useState(new Set());
-  const [roundResult, setRoundResult] = useState(null);
-  const [shakeErr, setShakeErr] = useState(false);
-  const [lastActivated, setLastActivated] = useState(null);
-  const [countdown, setCountdown] = useState(0);
-  const botRef = useRef(null);
-  const inputRef = useRef(null);
+  const [rejects, setRejects] = useState(0);
+  const [timer, setTimer] = useState(0);
+  const [started, setStarted] = useState(false);
+  const [pushCount, setPushCount] = useState(0);
   const sound = useSound();
+  const runRef = useRef(null);
 
-  const cur = ROUNDS[round];
-  const bot = BOTS[diff];
-  const total = ROUNDS.length;
-  const pProg = cur ? typed.length / cur.text.length : 0;
+  const config = DIFFICULTIES[diff];
+  const allPieces = config.pieces.map(id => PIECES_ALL.find(p=>p.id===id));
 
+  // ── Init ──
   const startGame = () => {
-    setRound(0); setPhase("ready"); setTyped(""); setTotalChars(0); setTotalErrors(0);
-    setScore(0); setCombo(0); setRoundsWon(0); setActive(new Set());
-    setBotProg(0); setBotDone(false); setRoundResult(null); setLastActivated(null);
-    setScreen("game");
-    sound.start();
-    setCountdown(3);
+    const shuffled = [...config.pieces].sort(()=>Math.random()-0.5);
+    setAvailable(shuffled);
+    setTrack([]); setPhase("place"); setRunIdx(-1); setRunStopped(false);
+    setStopReason(""); setScore(0); setRejects(0); setTimer(config.time);
+    setStarted(true); setPushCount(0); setFeedback(null);
+    setScreen("game"); sound.start();
   };
 
-  // Countdown
+  // ── Timer ──
   useEffect(() => {
-    if (screen !== "game" || countdown <= 0) return;
-    if (countdown === 0) return;
-    const t = setTimeout(() => {
-      if (countdown === 1) { setCountdown(0); startRound(); }
-      else setCountdown(c => c - 1);
-    }, 700);
-    return () => clearTimeout(t);
-  }, [countdown, screen]);
+    if (screen!=="game"||phase!=="place"||!started||timer<=0) return;
+    const iv = setInterval(()=>setTimer(t=>t-1),1000);
+    return ()=>clearInterval(iv);
+  },[screen,phase,started,timer]);
 
-  const startRound = () => {
-    setTyped(""); setBotProg(0); setBotDone(false); setRoundResult(null);
-    setPhase("typing"); setStartTime(Date.now());
-    setTimeout(() => inputRef.current?.focus(), 50);
-  };
+  // ── Place piece ──
+  const placePiece = (pieceId) => {
+    if (phase !== "place") return;
+    const piece = PIECES_ALL.find(p=>p.id===pieceId);
+    const placedIds = track.map(t=>t.id);
+    const deps = DEPS[pieceId] || [];
+    const missing = deps.filter(d => !placedIds.includes(d) && config.pieces.includes(d));
 
-  // Bot
-  useEffect(() => {
-    if (phase !== "typing") return;
-    const text = cur.text;
-    const cps = (bot.wpm * 5) / 60;
-    const iv = 1000 / cps;
-    const jit = diff === 1 ? 0.35 : diff === 2 ? 0.12 : 0.04;
-    let pos = 0;
-    botRef.current = setInterval(() => {
-      if (pos >= text.length) { clearInterval(botRef.current); setBotDone(true); return; }
-      if (Math.random() > jit) pos++;
-      setBotProg(pos / text.length);
-    }, iv);
-    return () => clearInterval(botRef.current);
-  }, [phase, round, diff]);
-
-  // Typing
-  const handleKey = useCallback((e) => {
-    if (phase !== "typing") return;
-    const text = cur.text;
-    if (e.key === "Backspace") { setTyped(p => p.slice(0, -1)); return; }
-    if (e.key.length !== 1) return;
-    const idx = typed.length;
-    if (idx >= text.length) return;
-    if (e.key === text[idx]) {
-      const nw = typed + e.key;
-      setTyped(nw); setTotalChars(c => c + 1);
-      sound.tick();
-      const el = (Date.now() - startTime) / 1000 / 60;
-      if (el > 0) setWpm(Math.round((nw.length / 5) / el));
-      if (nw.length === text.length) { clearInterval(botRef.current); completeRound(!botDone); }
-    } else {
-      setTotalErrors(e => e + 1);
-      setShakeErr(true); sound.error();
-      setTimeout(() => setShakeErr(false), 300);
+    if (missing.length > 0) {
+      const dep = missing[0];
+      const msg = DEP_MESSAGES[pieceId]?.[dep] || `${piece.name} needs ${PIECES_ALL.find(p=>p.id===dep)?.name} first`;
+      setFeedback({ type:"reject", msg });
+      setRejects(r=>r+1);
+      sound.reject();
+      setTimeout(()=>setFeedback(null), 2000);
+      return;
     }
-  }, [phase, typed, cur, startTime, botDone]);
 
-  useEffect(() => {
-    window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
-  }, [handleKey]);
-
-  const completeRound = (won) => {
-    clearInterval(botRef.current);
-    const nA = new Set([...active, cur.id]);
-    setActive(nA); setLastActivated(cur.id);
-    if (won) sound.win(); else sound.lose();
-    sound.activate();
-    let pts = won ? 100 : 30;
-    const nC = won ? combo + 1 : 0;
-    if (nC >= 3) pts = Math.floor(pts * (1 + nC * 0.25));
-    const acc = totalChars > 0 ? Math.round(((totalChars - totalErrors) / totalChars) * 100) : 100;
-    if (acc === 100) pts += 50; else if (acc >= 95) pts += 20;
-    setScore(s => s + pts); setCombo(nC);
-    if (won) setRoundsWon(r => r + 1);
-    setRoundResult({ won, pts, wpm, acc });
-    setPhase("result");
-    setTimeout(() => {
-      if (round + 1 >= total) { sound.complete(); setPhase("end"); }
-      else { setRound(r => r + 1); setCountdown(2); }
-    }, 2200);
+    setTrack(prev => [...prev, piece]);
+    setAvailable(prev => prev.filter(id=>id!==pieceId));
+    setFeedback({ type:"ok", msg:`${piece.name} placed` });
+    sound.place();
+    setTimeout(()=>setFeedback(null), 1200);
   };
 
-  useEffect(() => {
-    if (botDone && phase === "typing") setTimeout(() => { if (phase === "typing") completeRound(false); }, 200);
-  }, [botDone, phase]);
-
-  const grade = score >= 1500 ? "S" : score >= 1100 ? "A" : score >= 700 ? "B" : "C";
-  const gradeLabel = score >= 1500 ? "Ritual Architect" : score >= 1100 ? "Protocol Engineer" : score >= 700 ? "Node Builder" : "Script Kiddie";
-
-  // ── Architecture Diagram ──
-  const Arch = ({ size="large" }) => {
-    const isOn = (id) => active.has(id);
-    const isJust = (id) => lastActivated === id && phase === "result";
-    const sm = size === "small";
-
-    return (
-      <div style={{ position:"relative", width:"100%", height:"100%", background:"rgba(8,12,10,0.95)", borderRadius:16, border:"1px solid rgba(94,228,188,0.08)", overflow:"hidden" }}>
-        {/* Grid bg */}
-        <div style={{ position:"absolute", inset:0, backgroundImage:"radial-gradient(rgba(94,228,188,0.03) 1px, transparent 1px)", backgroundSize:"20px 20px", opacity:0.5 }} />
-        {/* Glow center */}
-        <div style={{ position:"absolute", left:"50%", top:"50%", transform:"translate(-50%,-50%)", width:"60%", height:"60%", background:"radial-gradient(circle, rgba(94,228,188,0.04) 0%, transparent 70%)", borderRadius:"50%" }} />
-
-        {/* Connection lines */}
-        <svg style={{ position:"absolute", inset:0, width:"100%", height:"100%", pointerEvents:"none" }}>
-          {LINES.map((l, i) => {
-            const on = isOn(l.from) && isOn(l.to);
-            if (l.curved) {
-              return <path key={i} d={`M ${l.fx}% ${l.fy}% Q 50% ${l.fy - 8}% ${l.tx}% ${l.ty}%`}
-                fill="none" stroke={on ? "rgba(94,228,188,0.35)" : "rgba(255,255,255,0.03)"}
-                strokeWidth={on ? 1.5 : 0.5} strokeDasharray={on ? "none" : "4 4"}
-                style={{ transition:"all 0.8s" }} />;
-            }
-            return <line key={i} x1={`${l.fx}%`} y1={`${l.fy}%`} x2={`${l.tx}%`} y2={`${l.ty}%`}
-              stroke={on ? "rgba(94,228,188,0.3)" : "rgba(255,255,255,0.03)"}
-              strokeWidth={on ? 1.5 : 0.5} strokeDasharray={on ? "none" : "4 4"}
-              style={{ transition:"all 0.8s" }} />;
-          })}
-          {/* Animated data flow dots on active connections */}
-          {LINES.filter(l => isOn(l.from) && isOn(l.to)).map((l, i) => (
-            <circle key={`dot-${i}`} r="2" fill="#5ee4bc" opacity="0.6">
-              <animateMotion dur={`${2 + i * 0.3}s`} repeatCount="indefinite"
-                path={l.curved ? `M ${l.fx * 4.2} ${l.fy * 2.8} Q ${50 * 4.2} ${(l.fy - 8) * 2.8} ${l.tx * 4.2} ${l.ty * 2.8}` : `M ${l.fx * 4.2} ${l.fy * 2.8} L ${l.tx * 4.2} ${l.ty * 2.8}`} />
-            </circle>
-          ))}
-        </svg>
-
-        {/* Nodes */}
-        {Object.entries(NODES).map(([id, n]) => {
-          const on = isOn(id);
-          const just = isJust(id);
-          const isContainer = id === "evm" || id === "sidecars";
-          return (
-            <div key={id} style={{
-              position:"absolute", left:`${n.x}%`, top:`${n.y}%`, width:`${n.w}%`, height:`${n.h}%`,
-              background: on ? (isContainer ? "rgba(94,228,188,0.06)" : "rgba(94,228,188,0.1)") : "rgba(255,255,255,0.015)",
-              border: `1px solid ${on ? "rgba(94,228,188,0.4)" : "rgba(255,255,255,0.04)"}`,
-              borderRadius: isContainer ? 12 : 8,
-              display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center",
-              transition:"all 0.6s cubic-bezier(0.4,0,0.2,1)",
-              transform: just ? "scale(1.08)" : "scale(1)",
-              boxShadow: on ? "0 0 20px rgba(94,228,188,0.15), inset 0 0 20px rgba(94,228,188,0.03)" : "none",
-              zIndex: isContainer ? 1 : 2,
-            }}>
-              {/* Pulse ring on activation */}
-              {just && <div style={{
-                position:"absolute", inset:-4, borderRadius: isContainer ? 16 : 12,
-                border:"2px solid rgba(94,228,188,0.5)",
-                animation:"pulseRing 1s ease-out forwards",
-              }} />}
-              <span style={{
-                fontSize: sm ? 7 : (isContainer ? 10 : 9),
-                fontWeight:700, letterSpacing: 1.5,
-                color: on ? "#5ee4bc" : "rgba(255,255,255,0.08)",
-                transition:"color 0.6s", textAlign:"center", lineHeight:1.2,
-              }}>{n.label}</span>
-              {!sm && <span style={{
-                fontSize: 7, color: on ? "rgba(94,228,188,0.5)" : "rgba(255,255,255,0.04)",
-                marginTop: 2, transition:"color 0.6s", letterSpacing: 0.5,
-              }}>{n.sub}</span>}
-              {/* Status indicator */}
-              {on && <div style={{
-                position:"absolute", top:3, right:4, width:5, height:5, borderRadius:"50%",
-                background:"#5ee4bc", boxShadow:"0 0 6px #5ee4bc",
-                animation:"blink 2s ease-in-out infinite",
-              }} />}
-            </div>
-          );
-        })}
-
-        {/* Online overlay */}
-        {active.size >= total && (
-          <div style={{
-            position:"absolute", inset:0, display:"flex", flexDirection:"column",
-            alignItems:"center", justifyContent:"center", background:"rgba(5,5,5,0.75)",
-            borderRadius:16, zIndex:10, animation:"fadeIn 1s ease",
-          }}>
-            <div style={{ width:48, height:48, borderRadius:"50%", border:"2px solid #5ee4bc", display:"flex", alignItems:"center", justifyContent:"center", marginBottom:12, animation:"pulseGlow 2s ease-in-out infinite" }}>
-              <span style={{ color:"#5ee4bc", fontSize:20 }}>◆</span>
-            </div>
-            <span style={{ color:"#5ee4bc", fontSize:16, fontWeight:700, letterSpacing:4 }}>RITUAL CHAIN</span>
-            <span style={{ color:"rgba(94,228,188,0.6)", fontSize:11, letterSpacing:6, marginTop:4 }}>ONLINE</span>
-          </div>
-        )}
-      </div>
-    );
+  // ── Remove from track ──
+  const removePiece = (idx) => {
+    if (phase !== "place") return;
+    const removed = track[idx];
+    // Check if anything after this depends on it
+    const remaining = track.slice(idx+1);
+    // Remove this and everything after that depends on it
+    const toRemove = [removed];
+    let newTrack = [...track];
+    newTrack.splice(idx, 1);
+    // Validate remaining
+    const invalid = [];
+    const validIds = newTrack.slice(0,idx).map(t=>t.id);
+    for (let i=idx; i<newTrack.length; i++) {
+      const deps = DEPS[newTrack[i].id]||[];
+      const missing = deps.filter(d=>!validIds.includes(d)&&config.pieces.includes(d));
+      if (missing.length>0) invalid.push(newTrack[i]);
+      else validIds.push(newTrack[i].id);
+    }
+    const finalTrack = newTrack.filter(t=>!invalid.includes(t));
+    const returnPieces = [removed, ...invalid];
+    setTrack(finalTrack);
+    setAvailable(prev => [...prev, ...returnPieces.map(p=>p.id)]);
   };
+
+  // ── Push ──
+  const pushDominos = () => {
+    if (track.length !== config.pieces.length) return;
+    setPhase("run"); setRunIdx(0); setRunStopped(false);
+    setPushCount(p=>p+1); sound.push();
+  };
+
+  // ── Run animation ──
+  useEffect(() => {
+    if (phase!=="run"||runIdx<0||runStopped) return;
+    if (runIdx >= track.length) {
+      // Complete!
+      let pts = track.length * (rejects === 0 ? 50 : 20);
+      if (pushCount === 1) pts += 200; else pts += 50;
+      if (timer > 0) pts += Math.floor(timer * 2);
+      setScore(pts); setPhase("done"); sound.complete();
+      return;
+    }
+    runRef.current = setTimeout(() => {
+      sound.tick(runIdx);
+      // Validate this piece at this position
+      const placedBefore = track.slice(0, runIdx).map(t=>t.id);
+      const cur = track[runIdx];
+      const deps = DEPS[cur.id]||[];
+      const missing = deps.filter(d=>!placedBefore.includes(d)&&config.pieces.includes(d));
+      if (missing.length > 0) {
+        const dep = missing[0];
+        const msg = DEP_MESSAGES[cur.id]?.[dep] || `${cur.name} needs ${PIECES_ALL.find(p=>p.id===dep)?.name}`;
+        setRunStopped(true); setStopReason(msg); sound.stop();
+        return;
+      }
+      setRunIdx(i=>i+1);
+    }, 300);
+    return ()=>clearTimeout(runRef.current);
+  },[phase,runIdx,runStopped,track]);
+
+  // ── Fix after stop ──
+  const fixAfterStop = () => {
+    setPhase("place"); setRunIdx(-1); setRunStopped(false); setStopReason("");
+  };
+
+  const grade = score>=700?"S":score>=500?"A":score>=300?"B":"C";
+  const gradeLabel = score>=700?"Chain Architect":score>=500?"Protocol Builder":score>=300?"Node Runner":"Observer";
 
   // ─── MENU ─────────────────────────────────────────────────────
-  if (screen === "menu") return (
+  if (screen==="menu") return (
     <div style={S.wrap}>
-      <div style={S.gridBg} />
-      <div style={S.glowOrb} />
+      <div style={S.gridBg}/><div style={S.glowOrb}/>
       <div style={S.mc}>
         <div style={S.logoDiamond}>◆</div>
         <h1 style={S.title}>RITUAL</h1>
-        <h2 style={S.sub}>TYPE RACER</h2>
-        <p style={S.tag}>Type faster than the bot. Build the architecture.</p>
-        <div style={{ marginTop:44, marginBottom:36 }}>
-          <p style={S.dl}>SELECT OPPONENT</p>
-          <div style={S.dr}>{[1,2,3].map(d => (
-            <button key={d} onClick={() => setDiff(d)} style={{
-              ...S.dc,
-              borderColor: diff === d ? BOTS[d].col : "rgba(255,255,255,0.04)",
-              background: diff === d ? `${BOTS[d].col}0D` : "rgba(255,255,255,0.01)",
-              boxShadow: diff === d ? `0 0 20px ${BOTS[d].col}15` : "none",
+        <h2 style={S.sub}>DOMINO</h2>
+        <p style={S.tag}>Place the pieces. Push. Watch them fall.</p>
+        <div style={{marginTop:44,marginBottom:36}}>
+          <p style={S.dl}>DIFFICULTY</p>
+          <div style={S.dr}>{["easy","medium","hard"].map(d=>(
+            <button key={d} onClick={()=>setDiff(d)} style={{
+              ...S.dc, borderColor:diff===d?"#5DCAA5":"rgba(255,255,255,0.04)",
+              background:diff===d?"rgba(94,228,188,0.06)":"rgba(255,255,255,0.01)",
             }}>
-              <span style={{ fontSize:28 }}>{BOTS[d].emoji}</span>
-              <span style={{ fontSize:12, fontWeight:700, color:"#fff", marginTop:6 }}>{BOTS[d].name}</span>
-              <span style={{ fontSize:10, color:"rgba(255,255,255,0.25)" }}>{BOTS[d].wpm} WPM</span>
+              <span style={{fontSize:24}}>{d==="easy"?"7":d==="medium"?"10":"13"}</span>
+              <span style={{fontSize:12,fontWeight:700,color:"#fff",marginTop:4}}>{DIFFICULTIES[d].label}</span>
+              <span style={{fontSize:10,color:"rgba(255,255,255,0.25)"}}>{DIFFICULTIES[d].pieces.length} pieces · {DIFFICULTIES[d].time}s</span>
             </button>
           ))}</div>
         </div>
-        <button onClick={startGame} style={S.pb}>
-          <span style={{ letterSpacing:4 }}>START RACE</span>
-          <span style={{ marginLeft:8, fontSize:16 }}>→</span>
-        </button>
+        <button onClick={startGame} style={S.pb}>START →</button>
         <div style={S.rb}>
           <p style={S.rh}>HOW IT WORKS</p>
-          <p style={S.rt}>13 rounds. Each round: a sentence about Ritual's architecture. You and the bot type simultaneously. Win the round to score points. Every completion lights up a component in the system diagram. Build the full stack.</p>
+          <p style={S.rt}>Drag pieces onto the track in dependency order. EVM++ must come before Sidecars. Sidecars before TEE. Wrong order? The piece bounces back and tells you why. Place all pieces, then push. If the chain falls all the way through — you win.</p>
         </div>
       </div>
-      <style>{animations}</style>
+      <style>{anims}</style>
     </div>
   );
 
   // ─── GAME ─────────────────────────────────────────────────────
-  if (screen === "game" && phase !== "end") {
-    const text = cur?.text || "";
-    const acc = totalChars > 0 ? Math.round(((totalChars - totalErrors) / Math.max(totalChars,1)) * 100) : 100;
-
-    return (
-      <div style={S.gw} onClick={() => inputRef.current?.focus()}>
-        <input ref={inputRef} style={{ position:"absolute", opacity:0, pointerEvents:"none" }} readOnly />
-        {/* HUD */}
-        <div style={S.hud}>
-          <div style={S.hl}>
-            <div style={S.hudRoundBadge}>{round + 1}<span style={{ opacity:0.4 }}>/{total}</span></div>
-            <div style={{ display:"flex", flexDirection:"column" }}>
-              <span style={S.hudName}>{cur?.name}</span>
-              <span style={{ fontSize:9, color:"rgba(255,255,255,0.15)", letterSpacing:1 }}>{cur?.group.toUpperCase()}</span>
-            </div>
-          </div>
-          <div style={S.hr}>
-            <span style={S.hudScore}>◆ {score}</span>
-            {combo >= 2 && <span style={S.hudCombo}>COMBO ×{combo}</span>}
-          </div>
+  if (screen==="game" && phase!=="done") return (
+    <div style={S.gw}>
+      {/* HUD */}
+      <div style={S.hud}>
+        <div style={S.hl}>
+          <span style={S.hudBadge}>{track.length}/{config.pieces.length}</span>
+          <span style={{fontSize:13,fontWeight:700,color:"#fff"}}>Ritual Domino</span>
+          <span style={{fontSize:10,color:"rgba(255,255,255,0.2)"}}>{config.label}</span>
         </div>
-
-        <div style={S.mainRow}>
-          {/* Architecture */}
-          <div style={S.archCol}>
-            <div style={S.archHeader}>
-              <span style={S.archLabel}>SYSTEM ARCHITECTURE</span>
-              <span style={S.archCount}>{active.size}/{total}</span>
-            </div>
-            <div style={S.archBox}><Arch /></div>
-          </div>
-
-          {/* Race + Typing */}
-          <div style={S.raceCol}>
-            {/* Track */}
-            <div style={S.trackSection}>
-              <div style={S.trackRow}>
-                <div style={S.trackMeta}>
-                  <span style={{ fontSize:16 }}>{bot.emoji}</span>
-                  <span style={S.trackName}>{bot.name}</span>
-                </div>
-                <div style={S.trackBar}>
-                  <div style={{ ...S.trackFill, width:`${botProg * 100}%`, background:"rgba(255,255,255,0.15)" }} />
-                </div>
-                <span style={S.trackPct}>{Math.round(botProg * 100)}%</span>
-              </div>
-              <div style={S.trackRow}>
-                <div style={S.trackMeta}>
-                  <span style={{ fontSize:16 }}>🧑‍💻</span>
-                  <span style={S.trackName}>You</span>
-                </div>
-                <div style={S.trackBar}>
-                  <div style={{ ...S.trackFill, width:`${pProg * 100}%`, background:"#5ee4bc", boxShadow: pProg > 0 ? "0 0 8px rgba(94,228,188,0.4)" : "none" }} />
-                </div>
-                <span style={{ ...S.trackPct, color: pProg > botProg ? "#5ee4bc" : "rgba(255,255,255,0.3)" }}>{Math.round(pProg * 100)}%</span>
-              </div>
-            </div>
-
-            {/* Typing */}
-            <div style={{ ...S.typeWrap, animation: shakeErr ? "shake 0.3s ease" : "none" }}>
-              {phase === "typing" && (
-                <>
-                  <div style={S.typeText}>
-                    {text.split("").map((ch, i) => (
-                      <span key={i} style={{
-                        color: i < typed.length ? "#5ee4bc" : i === typed.length ? "#fff" : "rgba(255,255,255,0.12)",
-                        borderBottom: i === typed.length ? "2px solid #5ee4bc" : "2px solid transparent",
-                        paddingBottom:3, transition:"color 0.05s",
-                      }}>{ch}</span>
-                    ))}
-                  </div>
-                  <div style={S.typeStats}>
-                    <div style={S.statPill}><span style={S.statLabel}>WPM</span><span style={S.statVal}>{wpm}</span></div>
-                    <div style={S.statPill}><span style={S.statLabel}>ACC</span><span style={S.statVal}>{acc}%</span></div>
-                    <div style={S.statPill}><span style={S.statLabel}>COMBO</span><span style={S.statVal}>{combo}</span></div>
-                  </div>
-                </>
-              )}
-              {countdown > 0 && (
-                <div style={S.countdownWrap}>
-                  <span style={S.countdownNum}>{countdown}</span>
-                </div>
-              )}
-              {phase === "result" && roundResult && (
-                <div style={S.resultWrap}>
-                  <div style={{ ...S.resultBadge, background: roundResult.won ? "rgba(94,228,188,0.1)" : "rgba(255,69,58,0.1)", borderColor: roundResult.won ? "rgba(94,228,188,0.3)" : "rgba(255,69,58,0.3)" }}>
-                    <span style={{ fontSize:13, fontWeight:700, color: roundResult.won ? "#5ee4bc" : "#ff453a", letterSpacing:2 }}>
-                      {roundResult.won ? "ROUND WON" : "ROUND LOST"}
-                    </span>
-                  </div>
-                  <div style={S.resultRow}>
-                    <span style={S.resultStat}>WPM {roundResult.wpm}</span>
-                    <span style={S.resultStat}>ACC {roundResult.acc}%</span>
-                    <span style={{ ...S.resultStat, color: roundResult.won ? "#5ee4bc" : "#ff453a" }}>+{roundResult.pts}</span>
-                  </div>
-                  <p style={S.resultDesc}>{cur?.name}: {text}</p>
-                </div>
-              )}
-            </div>
-          </div>
+        <div style={S.hr}>
+          {rejects>0&&<span style={S.hudReject}>✗ {rejects}</span>}
+          <span style={{...S.hudTimer,color:timer<15?"#ff453a":"rgba(255,255,255,0.4)"}}>{timer}s</span>
         </div>
-        <style>{animations}</style>
       </div>
-    );
-  }
 
-  // ─── END ──────────────────────────────────────────────────────
+      <div style={S.mainCol}>
+        {/* Track */}
+        <div style={S.trackSection}>
+          <div style={S.trackLabel}>DOMINO TRACK</div>
+          <div style={S.trackScroll}>
+            <div style={S.trackInner}>
+              {track.map((piece,i) => {
+                const tc = TIER_COLORS[piece.tier];
+                const fallen = phase==="run" && i < runIdx;
+                const falling = phase==="run" && i === runIdx && !runStopped;
+                const stopped = phase==="run" && runStopped && i === runIdx;
+                const waiting = phase==="run" && i > runIdx;
+                return (
+                  <div key={piece.id+"-t-"+i} style={{display:"flex",flexDirection:"column",alignItems:"center",gap:4}}>
+                    <div onClick={()=>phase==="place"&&removePiece(i)} style={{
+                      ...S.domino,
+                      borderColor: stopped ? "#ff453a" : fallen ? "rgba(94,228,188,0.3)" : tc.border,
+                      background: stopped ? "rgba(255,69,58,0.08)" : fallen ? "rgba(94,228,188,0.04)" : tc.bg,
+                      transform: fallen ? "rotate(85deg) scale(0.9)" : falling ? "rotate(45deg)" : stopped ? "rotate(15deg)" : "rotate(0deg)",
+                      opacity: fallen ? 0.5 : waiting ? 0.6 : 1,
+                      cursor: phase==="place" ? "pointer" : "default",
+                      boxShadow: falling ? `0 0 16px ${tc.border}40` : stopped ? "0 0 16px rgba(255,69,58,0.3)" : "none",
+                    }}>
+                      <span style={{...S.dominoSym,color:stopped?"#ff453a":fallen?"#5DCAA5":tc.text}}>{piece.sym}</span>
+                      <span style={{...S.dominoName,color:stopped?"#ff453a":fallen?"rgba(94,228,188,0.6)":tc.text}}>{piece.name}</span>
+                    </div>
+                    {fallen && <span style={S.dominoDesc}>{piece.desc}</span>}
+                  </div>
+                );
+              })}
+              {/* Empty slots */}
+              {Array.from({length: config.pieces.length - track.length}).map((_,i) => (
+                <div key={"empty-"+i} style={S.emptySlot}>
+                  <span style={{fontSize:16,color:"rgba(255,255,255,0.04)"}}>?</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Feedback */}
+          {feedback && (
+            <div style={{...S.feedbackBar, borderColor: feedback.type==="ok"?"rgba(94,228,188,0.3)":"rgba(255,69,58,0.3)", background: feedback.type==="ok"?"rgba(94,228,188,0.04)":"rgba(255,69,58,0.04)"}}>
+              <span style={{color:feedback.type==="ok"?"#5DCAA5":"#ff453a",fontSize:12,fontWeight:600}}>{feedback.type==="ok"?"✓":"✗"} {feedback.msg}</span>
+            </div>
+          )}
+          {runStopped && (
+            <div style={{...S.feedbackBar, borderColor:"rgba(255,69,58,0.3)", background:"rgba(255,69,58,0.04)"}}>
+              <span style={{color:"#ff453a",fontSize:12,fontWeight:600}}>Chain stopped: {stopReason}</span>
+              <button onClick={fixAfterStop} style={S.fixBtn}>Fix →</button>
+            </div>
+          )}
+
+          {/* Push button */}
+          {phase==="place" && track.length===config.pieces.length && (
+            <button onClick={pushDominos} style={S.pushBtn}>
+              <span style={{letterSpacing:3}}>PUSH</span>
+              <span style={{fontSize:18}}>▶</span>
+            </button>
+          )}
+        </div>
+
+        {/* Available pieces */}
+        {phase==="place" && (
+          <div style={S.availSection}>
+            <div style={S.trackLabel}>AVAILABLE PIECES</div>
+            <div style={S.availGrid}>
+              {available.map(id => {
+                const piece = PIECES_ALL.find(p=>p.id===id);
+                const tc = TIER_COLORS[piece.tier];
+                return (
+                  <div key={id} onClick={()=>placePiece(id)} style={{
+                    ...S.availPiece,
+                    borderColor: tc.border+"60",
+                    background: tc.bg,
+                  }}>
+                    <span style={{fontSize:16,color:tc.text}}>{piece.sym}</span>
+                    <div style={{display:"flex",flexDirection:"column",gap:2}}>
+                      <span style={{fontSize:11,fontWeight:700,color:"#fff",letterSpacing:0.5}}>{piece.name}</span>
+                      <span style={{fontSize:9,color:"rgba(255,255,255,0.25)"}}>{piece.desc}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+      <style>{anims}</style>
+    </div>
+  );
+
+  // ─── DONE ─────────────────────────────────────────────────────
   return (
     <div style={S.wrap}>
-      <div style={S.gridBg} /><div style={S.glowOrb} />
-      <div style={{ ...S.mc, maxWidth:560 }}>
-        <div style={{ fontSize:56, marginBottom:8 }}>{roundsWon > total / 2 ? "🏆" : "💥"}</div>
-        <h1 style={{ ...S.title, fontSize:36, color: roundsWon > total / 2 ? "#5ee4bc" : "#ff453a" }}>
-          {roundsWon > total / 2 ? "VICTORY" : "DEFEAT"}
-        </h1>
-        <p style={{ color:"rgba(255,255,255,0.25)", fontSize:12, marginTop:6 }}>{roundsWon} of {total} rounds won</p>
+      <div style={S.gridBg}/><div style={S.glowOrb}/>
+      <div style={S.mc}>
+        <div style={{fontSize:56,marginBottom:8}}>🏆</div>
+        <h1 style={{...S.title,fontSize:36}}>COMPLETE</h1>
+        <p style={{color:"rgba(255,255,255,0.25)",fontSize:12,marginTop:6}}>The chain fell all the way through</p>
         <div style={S.endGrid}>
-          {[["WPM", wpm], ["Accuracy", `${totalChars > 0 ? Math.round(((totalChars - totalErrors) / totalChars) * 100) : 100}%`], ["Score", score], ["Grade", `${grade} · ${gradeLabel}`]].map(([l, v], i) => (
+          {[["Score",score],["Rejects",rejects],["Pushes",pushCount],["Grade",`${grade} · ${gradeLabel}`]].map(([l,v],i)=>(
             <div key={i} style={S.endCell}>
               <span style={S.endLabel}>{l}</span>
-              <span style={{ ...S.endVal, color: i === 3 ? "#ffd60a" : "#fff" }}>{v}</span>
+              <span style={{...S.endVal,color:i===3?"#ffd60a":"#fff"}}>{v}</span>
             </div>
           ))}
         </div>
-        <div style={{ width:"100%", height:300, marginTop:20 }}><Arch size="small" /></div>
-        <div style={{ display:"flex", gap:12, justifyContent:"center", marginTop:20 }}>
-          <button onClick={startGame} style={S.pb}>RACE AGAIN →</button>
-          <button onClick={() => setScreen("menu")} style={{ ...S.pb, background:"rgba(255,255,255,0.03)", boxShadow:"none", color:"rgba(255,255,255,0.35)" }}>MENU</button>
+        {/* Final chain */}
+        <div style={{marginTop:16}}>
+          <div style={S.trackLabel}>COMPLETED CHAIN</div>
+          <div style={{display:"flex",gap:6,justifyContent:"center",flexWrap:"wrap",marginTop:8}}>
+            {track.map((p,i) => {
+              const tc = TIER_COLORS[p.tier];
+              return (
+                <div key={i} style={{...S.miniDomino,borderColor:tc.border,background:tc.bg}}>
+                  <span style={{fontSize:8,fontWeight:700,color:tc.text,letterSpacing:0.5}}>{p.name}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+        <div style={{display:"flex",gap:12,justifyContent:"center",marginTop:24}}>
+          <button onClick={startGame} style={S.pb}>AGAIN →</button>
+          <button onClick={()=>setScreen("menu")} style={{...S.pb,background:"rgba(255,255,255,0.03)",boxShadow:"none",color:"rgba(255,255,255,0.35)"}}>MENU</button>
         </div>
       </div>
-      <style>{animations}</style>
+      <style>{anims}</style>
     </div>
   );
 }
 
-const animations = `
+const anims = `
 @keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
 @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
-@keyframes fadeIn{from{opacity:0}to{opacity:1}}
-@keyframes blink{0%,100%{opacity:1}50%{opacity:0.3}}
-@keyframes pulseRing{from{opacity:1;transform:scale(1)}to{opacity:0;transform:scale(1.3)}}
-@keyframes pulseGlow{0%,100%{box-shadow:0 0 12px rgba(94,228,188,0.3)}50%{box-shadow:0 0 24px rgba(94,228,188,0.6)}}
-@keyframes countPulse{from{transform:scale(0.5);opacity:0}50%{transform:scale(1.2);opacity:1}to{transform:scale(1);opacity:1}}
+@keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes pulseGlow{0%,100%{box-shadow:0 0 8px rgba(94,228,188,0.2)}50%{box-shadow:0 0 20px rgba(94,228,188,0.4)}}
 `;
 
 const S = {
   wrap:{minHeight:"100vh",background:"#050505",display:"flex",alignItems:"center",justifyContent:"center",fontFamily:"'SF Pro Display','Helvetica Neue',-apple-system,sans-serif",color:"#fff",padding:24,position:"relative",overflow:"hidden"},
   gridBg:{position:"absolute",inset:0,backgroundImage:"radial-gradient(rgba(94,228,188,0.02) 1px, transparent 1px)",backgroundSize:"24px 24px",pointerEvents:"none"},
-  glowOrb:{position:"absolute",width:600,height:600,borderRadius:"50%",background:"radial-gradient(circle,rgba(94,228,188,.06) 0%,transparent 60%)",top:"15%",left:"55%",transform:"translate(-50%,-50%)",pointerEvents:"none"},
+  glowOrb:{position:"absolute",width:600,height:600,borderRadius:"50%",background:"radial-gradient(circle,rgba(94,228,188,.05) 0%,transparent 60%)",top:"20%",left:"55%",transform:"translate(-50%,-50%)",pointerEvents:"none"},
   mc:{maxWidth:500,width:"100%",textAlign:"center",position:"relative",zIndex:1},
   logoDiamond:{fontSize:28,color:"#5ee4bc",marginBottom:16,animation:"bob 3s ease-in-out infinite"},
   title:{fontSize:48,fontWeight:800,letterSpacing:16,margin:0,color:"#5ee4bc"},
@@ -515,55 +417,46 @@ const S = {
   dl:{fontSize:8,letterSpacing:4,color:"rgba(255,255,255,.15)",marginBottom:14,textTransform:"uppercase"},
   dr:{display:"flex",gap:10,justifyContent:"center"},
   dc:{background:"rgba(255,255,255,.01)",border:"2px solid rgba(255,255,255,.04)",borderRadius:14,padding:"18px 16px",cursor:"pointer",color:"#fff",display:"flex",flexDirection:"column",alignItems:"center",gap:2,flex:1,transition:"all .3s"},
-  pb:{background:"rgba(94,228,188,.08)",color:"#5ee4bc",border:"1px solid rgba(94,228,188,.18)",borderRadius:10,padding:"13px 36px",fontSize:13,fontWeight:700,cursor:"pointer",letterSpacing:3,boxShadow:"0 4px 24px rgba(94,228,188,.06)",display:"inline-flex",alignItems:"center",transition:"all .2s"},
+  pb:{background:"rgba(94,228,188,.08)",color:"#5ee4bc",border:"1px solid rgba(94,228,188,.18)",borderRadius:10,padding:"13px 36px",fontSize:13,fontWeight:700,cursor:"pointer",letterSpacing:3,boxShadow:"0 4px 24px rgba(94,228,188,.06)",display:"inline-flex",alignItems:"center",gap:8,transition:"all .2s"},
   rb:{marginTop:36,padding:"16px 20px",background:"rgba(255,255,255,.01)",borderRadius:14,border:"1px solid rgba(255,255,255,.03)",textAlign:"left"},
   rh:{fontSize:8,letterSpacing:3,color:"rgba(255,255,255,.15)",marginBottom:8,marginTop:0,textTransform:"uppercase"},
   rt:{fontSize:12,color:"rgba(255,255,255,.25)",lineHeight:1.9,margin:0},
 
-  gw:{height:"100vh",background:"#050505",fontFamily:"'SF Pro Display','Helvetica Neue',-apple-system,sans-serif",color:"#fff",display:"flex",flexDirection:"column",overflow:"hidden",cursor:"text"},
-  hud:{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"8px 20px",borderBottom:"1px solid rgba(255,255,255,.03)",background:"rgba(5,5,5,.8)",backdropFilter:"blur(16px)",flexShrink:0,zIndex:5},
+  gw:{height:"100vh",background:"#050505",fontFamily:"'SF Pro Display','Helvetica Neue',-apple-system,sans-serif",color:"#fff",display:"flex",flexDirection:"column",overflow:"hidden"},
+  hud:{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"10px 20px",borderBottom:"1px solid rgba(255,255,255,.03)",background:"rgba(5,5,5,.8)",backdropFilter:"blur(16px)",flexShrink:0,zIndex:5},
   hl:{display:"flex",alignItems:"center",gap:12},
-  hr:{display:"flex",alignItems:"center",gap:10},
-  hudRoundBadge:{width:36,height:36,borderRadius:10,background:"rgba(94,228,188,.06)",border:"1px solid rgba(94,228,188,.15)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:14,fontWeight:800,color:"#5ee4bc"},
-  hudName:{fontSize:14,fontWeight:700,color:"#fff",letterSpacing:0.5},
-  hudScore:{fontSize:18,fontWeight:800,color:"#5ee4bc",fontVariantNumeric:"tabular-nums"},
-  hudCombo:{fontSize:10,fontWeight:700,color:"#ffd60a",background:"rgba(255,214,10,.08)",borderRadius:6,padding:"3px 10px",letterSpacing:1.5},
+  hr:{display:"flex",alignItems:"center",gap:12},
+  hudBadge:{width:36,height:36,borderRadius:10,background:"rgba(94,228,188,.06)",border:"1px solid rgba(94,228,188,.15)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,fontWeight:800,color:"#5ee4bc"},
+  hudReject:{fontSize:11,color:"#ff453a",fontWeight:700},
+  hudTimer:{fontSize:14,fontWeight:800,fontVariantNumeric:"tabular-nums"},
 
-  mainRow:{flex:1,display:"flex",overflow:"hidden"},
+  mainCol:{flex:1,display:"flex",flexDirection:"column",overflow:"hidden",padding:"16px 24px"},
 
-  archCol:{width:"42%",flexShrink:0,borderRight:"1px solid rgba(255,255,255,.03)",display:"flex",flexDirection:"column",padding:"12px 14px"},
-  archHeader:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8},
-  archLabel:{fontSize:8,letterSpacing:3,color:"rgba(255,255,255,.1)",textTransform:"uppercase"},
-  archCount:{fontSize:10,color:"rgba(94,228,188,.4)",fontWeight:700},
-  archBox:{flex:1,minHeight:0},
+  trackSection:{marginBottom:16},
+  trackLabel:{fontSize:8,letterSpacing:3,color:"rgba(255,255,255,.1)",marginBottom:10,textTransform:"uppercase"},
+  trackScroll:{overflowX:"auto",paddingBottom:8},
+  trackInner:{display:"flex",gap:10,alignItems:"flex-end",minHeight:160,paddingTop:20},
 
-  raceCol:{flex:1,display:"flex",flexDirection:"column",padding:"16px 28px",position:"relative"},
-  trackSection:{marginBottom:16,paddingBottom:16,borderBottom:"1px solid rgba(255,255,255,.03)"},
-  trackRow:{display:"flex",alignItems:"center",gap:12,marginBottom:10},
-  trackMeta:{display:"flex",alignItems:"center",gap:6,width:120,flexShrink:0},
-  trackName:{fontSize:12,fontWeight:600,color:"rgba(255,255,255,.4)"},
-  trackBar:{flex:1,height:8,background:"rgba(255,255,255,.03)",borderRadius:4,overflow:"hidden"},
-  trackFill:{height:"100%",borderRadius:4,transition:"width 0.3s ease"},
-  trackPct:{fontSize:12,fontWeight:800,color:"rgba(255,255,255,.25)",width:40,textAlign:"right",fontVariantNumeric:"tabular-nums"},
+  domino:{width:70,height:110,borderRadius:10,border:"1.5px solid",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:6,transition:"all 0.35s cubic-bezier(0.4,0,0.2,1)",transformOrigin:"bottom center",flexShrink:0},
+  dominoSym:{fontSize:20,transition:"color 0.3s"},
+  dominoName:{fontSize:9,fontWeight:700,letterSpacing:0.8,transition:"color 0.3s",textAlign:"center"},
+  dominoDesc:{fontSize:7,color:"rgba(94,228,188,0.4)",textAlign:"center",maxWidth:70,lineHeight:1.3,animation:"fadeIn 0.3s ease"},
 
-  typeWrap:{flex:1,display:"flex",flexDirection:"column",justifyContent:"center",alignItems:"center",position:"relative"},
-  typeText:{fontSize:22,lineHeight:2.2,textAlign:"center",fontWeight:500,letterSpacing:0.8,maxWidth:580,fontFamily:"'SF Mono','Fira Code','Cascadia Code',monospace"},
-  typeStats:{display:"flex",gap:12,marginTop:28},
-  statPill:{display:"flex",flexDirection:"column",alignItems:"center",background:"rgba(255,255,255,.02)",borderRadius:8,padding:"8px 16px",border:"1px solid rgba(255,255,255,.03)"},
-  statLabel:{fontSize:8,letterSpacing:2,color:"rgba(255,255,255,.12)",textTransform:"uppercase"},
-  statVal:{fontSize:18,fontWeight:800,color:"rgba(255,255,255,.5)",fontVariantNumeric:"tabular-nums",marginTop:2},
+  emptySlot:{width:70,height:110,borderRadius:10,border:"1.5px dashed rgba(255,255,255,0.04)",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0},
 
-  countdownWrap:{display:"flex",alignItems:"center",justifyContent:"center"},
-  countdownNum:{fontSize:64,fontWeight:800,color:"#5ee4bc",opacity:0.3,animation:"countPulse 0.7s ease-out"},
+  feedbackBar:{padding:"8px 16px",borderRadius:8,border:"1px solid",marginTop:10,display:"flex",alignItems:"center",justifyContent:"space-between",animation:"fadeIn 0.2s ease"},
+  fixBtn:{background:"rgba(255,69,58,0.1)",color:"#ff453a",border:"1px solid rgba(255,69,58,0.2)",borderRadius:6,padding:"4px 14px",fontSize:11,fontWeight:700,cursor:"pointer",letterSpacing:1},
 
-  resultWrap:{display:"flex",flexDirection:"column",alignItems:"center",gap:12,animation:"fadeIn 0.3s ease"},
-  resultBadge:{border:"1px solid",borderRadius:10,padding:"10px 24px"},
-  resultRow:{display:"flex",gap:20,fontSize:13,fontWeight:600,color:"rgba(255,255,255,.3)"},
-  resultStat:{fontVariantNumeric:"tabular-nums"},
-  resultDesc:{fontSize:11,color:"rgba(255,255,255,.15)",lineHeight:1.6,textAlign:"center",maxWidth:400},
+  pushBtn:{marginTop:14,background:"rgba(94,228,188,.1)",color:"#5ee4bc",border:"1px solid rgba(94,228,188,.25)",borderRadius:10,padding:"12px 32px",fontSize:14,fontWeight:700,cursor:"pointer",letterSpacing:4,display:"flex",alignItems:"center",gap:10,margin:"14px auto 0",boxShadow:"0 0 20px rgba(94,228,188,0.1)",animation:"pulseGlow 2s ease-in-out infinite"},
+
+  availSection:{flex:1,overflow:"auto"},
+  availGrid:{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(200px,1fr))",gap:8},
+  availPiece:{display:"flex",alignItems:"center",gap:10,padding:"10px 14px",borderRadius:10,border:"1px solid",cursor:"pointer",transition:"all 0.2s"},
+
+  miniDomino:{padding:"4px 10px",borderRadius:6,border:"1px solid"},
 
   endGrid:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,margin:"24px 0",textAlign:"left"},
-  endCell:{background:"rgba(255,255,255,.015)",borderRadius:12,padding:16,display:"flex",flexDirection:"column",gap:4,border:"1px solid rgba(255,255,255,.03)"},
+  endCell:{background:"rgba(255,255,255,.015)",borderRadius:12,padding:14,display:"flex",flexDirection:"column",gap:4,border:"1px solid rgba(255,255,255,.03)"},
   endLabel:{fontSize:8,color:"rgba(255,255,255,.15)",letterSpacing:2,textTransform:"uppercase"},
-  endVal:{fontSize:24,fontWeight:800},
+  endVal:{fontSize:22,fontWeight:800},
 };
